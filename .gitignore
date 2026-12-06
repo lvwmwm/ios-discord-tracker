@@ -1,0 +1,19 @@
+# Secrets and credentials — never commit these
+credential.bin
+session-bundle.json
+*session*secret*.json
+*.keyring
+cookies
+
+# Downloaded / decrypted apps
+*.ipa
+*.ipa.tmp
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Go build helpers
+tools/export-keychain/export-keychain
+tools/seed-keychain/seed-keychain

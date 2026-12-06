@@ -1,0 +1,98 @@
+name: Track Discord iOS builds
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Download and release even if the version is unchanged"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: track-discord
+  cancel-in-progress: false
+
+jobs:
+  track:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      DBUS_SESSION_BUS_ADDRESS: "unix:path=/invalid"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install decryptor dependency (cryptography)
+        run: pip install -r requirements.txt
+
+      - name: Install ipatool (pinned, checksum-verified)
+        env:
+          IPATOOL_VERSION: "2.8.1"
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bin"
+          base="https://github.com/majd/ipatool/releases/download/v${IPATOOL_VERSION}"
+          file="ipatool-${IPATOOL_VERSION}-linux-amd64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/ipatool.tar.gz" "$base/$file"
+          expected="$(curl -fsSL "$base/$file.sha256sum")"
+          actual="$(sha256sum "$RUNNER_TEMP/ipatool.tar.gz" | awk '{print $1}')"
+          test "$expected" = "$actual"
+          tar xzf "$RUNNER_TEMP/ipatool.tar.gz" -C "$RUNNER_TEMP"
+          install -m 0755 "$RUNNER_TEMP/bin/ipatool-${IPATOOL_VERSION}-linux-amd64" "$RUNNER_TEMP/bin/ipatool"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Restore ipatool session from secret
+        env:
+          XDG_STATE_HOME: ${{ runner.temp }}/ipatool-state
+          IPATOOL_SESSION_B64: ${{ secrets.IPATOOL_SESSION_B64 }}
+          IPATOOL_KEYCHAIN_PASSPHRASE: ${{ secrets.IPATOOL_KEYCHAIN_PASSPHRASE }}
+          KEYCHAIN_PASSPHRASE: ${{ secrets.IPATOOL_KEYCHAIN_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          test -n "$IPATOOL_SESSION_B64" || { echo "::error::IPATOOL_SESSION_B64 secret is not set"; exit 1; }
+          test -n "$IPATOOL_KEYCHAIN_PASSPHRASE" || { echo "::error::IPATOOL_KEYCHAIN_PASSPHRASE secret is not set"; exit 1; }
+          umask 077
+          printf %s "$IPATOOL_SESSION_B64" | base64 -d > "$RUNNER_TEMP/session-bundle.json"
+          mkdir -p "$XDG_STATE_HOME/ipatool"
+          go run ./tools/seed-keychain \
+            -bundle "$RUNNER_TEMP/session-bundle.json" \
+            -state-dir "$XDG_STATE_HOME/ipatool"
+          rm -f "$RUNNER_TEMP/session-bundle.json"
+          ipatool --keychain-passphrase "$IPATOOL_KEYCHAIN_PASSPHRASE" --non-interactive auth info
+
+      - name: Check, download and decrypt if there is a new Discord build
+        env:
+          XDG_STATE_HOME: ${{ runner.temp }}/ipatool-state
+          IPATOOL_KEYCHAIN_PASSPHRASE: ${{ secrets.IPATOOL_KEYCHAIN_PASSPHRASE }}
+          FAIRPLAY_CREDENTIAL_B64: ${{ secrets.FAIRPLAY_CREDENTIAL_B64 }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TRACK_WORK_DIR: ${{ runner.temp }}/work
+        run: |
+          set -euo pipefail
+          test -n "$FAIRPLAY_CREDENTIAL_B64" || { echo "::error::FAIRPLAY_CREDENTIAL_B64 secret is not set"; exit 1; }
+          test -n "$IPATOOL_KEYCHAIN_PASSPHRASE" || { echo "::error::IPATOOL_KEYCHAIN_PASSPHRASE secret is not set"; exit 1; }
+          umask 077
+          printf %s "$FAIRPLAY_CREDENTIAL_B64" | base64 -d > "$RUNNER_TEMP/credential.bin"
+          chmod 600 "$RUNNER_TEMP/credential.bin"
+          mkdir -p "$TRACK_WORK_DIR"
+          args=(--credential-file "$RUNNER_TEMP/credential.bin" --work-dir "$TRACK_WORK_DIR")
+          if [ "${{ inputs.force }}" = "true" ]; then args+=(--force); fi
+          python3 scripts/track.py "${args[@]}"
+          rm -f "$RUNNER_TEMP/credential.bin"
