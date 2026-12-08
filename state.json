@@ -1,10 +1,10 @@
 {
   "bundle_id": "com.hammerandchisel.discord",
   "app_id": 985746746,
-  "last_version": "356.0",
-  "last_build": "125033",
-  "last_release_tag": "discord-v356.0-b125033",
-  "encrypted_sha256": "1ef10cdffc771efcb90af4f7b371d4747ce862e5e90b67efe841331f30614ab9",
-  "decrypted_sha256": "1e60a6fa2e4b08a03eb0b18ad70e3d5910adebf3c4f30d1f07730240f2b65de8",
-  "updated_at": "2026-12-06T17:33:16.496773+00:00"
+  "last_version": "357.0",
+  "last_build": "125982",
+  "last_release_tag": "discord-v357.0-b125982",
+  "encrypted_sha256": "cf9bbae5ed521ab53bbf738e2e4c734500d192fcf023d73d5a9a48af68db728d",
+  "decrypted_sha256": "bbcfe2cef0bf468caf257e93130f558ca11a883e7d6bb9645ed2a3306f651b1c",
+  "updated_at": "2026-12-08T09:16:43.069862+00:00"
 }
